@@ -1,0 +1,1077 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>PeerDrop</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:       #f5f4f0;
+  --surface:  #ffffff;
+  --border:   #e0ddd6;
+  --border2:  #ccc9c0;
+  --text:     #1a1916;
+  --muted:    #8a887f;
+  --accent:   #1a1916;
+  --green:    #2d7a4f;
+  --red:      #c0392b;
+  --yellow:   #b8860b;
+  --mono:     'DM Mono', monospace;
+  --sans:     'DM Sans', sans-serif;
+}
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ── LAYOUT ── */
+.app {
+  min-height: 100vh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+
+/* ── HEADER ── */
+header {
+  padding: 18px 28px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--surface);
+}
+
+.logo {
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.3px;
+}
+
+.logo-dot { color: var(--muted); }
+
+.badge-webrtc {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--muted);
+  border: 1px solid var(--border2);
+  padding: 2px 7px;
+  border-radius: 3px;
+  letter-spacing: 0.5px;
+}
+
+.status-pill {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border2);
+  transition: background 0.3s, box-shadow 0.3s;
+  flex-shrink: 0;
+}
+.dot.connected { background: var(--green); }
+.dot.waiting   { background: var(--yellow); animation: blink 1.4s infinite; }
+
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.35} }
+
+/* ── MAIN GRID ── */
+main {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: auto auto 1fr;
+  gap: 0;
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 32px 28px;
+  gap: 1px;
+  align-content: start;
+}
+
+/* ── SESSION ROW ── */
+.session-row {
+  grid-column: 1 / -1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px 24px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.section-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.room-code {
+  font-family: var(--mono);
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: 5px;
+  color: var(--text);
+  cursor: pointer;
+  padding: 6px 0;
+  border-bottom: 2px solid transparent;
+  transition: border-color 0.15s;
+  user-select: all;
+}
+.room-code:hover { border-bottom-color: var(--text); }
+
+.sep {
+  width: 1px;
+  height: 40px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.join-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+input[type="text"] {
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: 3px;
+  background: var(--bg);
+  border: 1px solid var(--border2);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 7px 12px;
+  width: 148px;
+  outline: none;
+  transition: border-color 0.15s;
+  text-transform: uppercase;
+}
+input[type="text"]:focus { border-color: var(--text); }
+input[type="text"]::placeholder { letter-spacing: 0; color: var(--muted); font-size: 11px; }
+
+button {
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 7px 16px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.btn-primary {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+}
+.btn-primary:hover { opacity: 0.82; }
+.btn-primary:disabled { opacity: 0.3; cursor: not-allowed; }
+
+.btn-ghost {
+  background: transparent;
+  color: var(--muted);
+  border-color: var(--border2);
+}
+.btn-ghost:hover { border-color: var(--text); color: var(--text); }
+
+/* ── TWO-COLUMN PANELS ── */
+.panels {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px 20px;
+}
+
+/* ── DROP ZONE ── */
+.drop-zone {
+  border: 1.5px dashed var(--border2);
+  border-radius: 8px;
+  padding: 28px 16px;
+  text-align: center;
+  cursor: pointer;
+  transition: all 0.2s;
+  position: relative;
+  margin-top: 12px;
+}
+.drop-zone:hover,
+.drop-zone.dragover {
+  border-color: var(--text);
+  background: rgba(26,25,22,0.03);
+}
+.drop-zone.disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.drop-zone input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+}
+.drop-icon {
+  display: block;
+  font-size: 22px;
+  margin-bottom: 8px;
+}
+.drop-text {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.drop-text strong { color: var(--text); font-weight: 500; }
+
+/* ── TRANSFER LIST ── */
+.transfer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.transfer-item {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.transfer-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.transfer-name {
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 180px;
+}
+
+.transfer-size {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.transfer-status {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+.transfer-status.done  { color: var(--green); }
+.transfer-status.error { color: var(--red); }
+.transfer-status.active { color: var(--yellow); }
+
+.progress-track {
+  height: 2px;
+  background: var(--border);
+  border-radius: 1px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: var(--text);
+  border-radius: 1px;
+  transition: width 0.12s;
+}
+
+.download-btn {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--green);
+  border: 1px solid var(--green);
+  background: transparent;
+  padding: 3px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+  align-self: flex-start;
+  transition: all 0.15s;
+}
+.download-btn:hover { background: var(--green); color: white; }
+
+/* ── STATS ── */
+.stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+.stat-cell {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.stat-label {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.stat-value {
+  font-family: var(--mono);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text);
+  margin-top: 2px;
+}
+
+/* ── CHAT ── */
+.chat-panel {
+  grid-column: 1 / -1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-top {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.chat-mode-badge {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.5px;
+  padding: 2px 8px;
+  border-radius: 20px;
+  border: 1px solid var(--border2);
+  color: var(--muted);
+  transition: all 0.3s;
+}
+.chat-mode-badge.p2p   { border-color: var(--green); color: var(--green); }
+.chat-mode-badge.relay { border-color: var(--yellow); color: var(--yellow); }
+
+.chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 20px;
+  min-height: 200px;
+  max-height: 260px;
+  scroll-behavior: smooth;
+}
+.chat-messages::-webkit-scrollbar { width: 3px; }
+.chat-messages::-webkit-scrollbar-track { background: transparent; }
+.chat-messages::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+.msg-wrapper {
+  display: flex;
+  flex-direction: column;
+  animation: msgIn 0.18s ease;
+}
+.msg-wrapper.me   { align-items: flex-end; }
+.msg-wrapper.peer { align-items: flex-start; }
+.msg-wrapper.system { align-items: center; }
+
+@keyframes msgIn { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+
+.msg {
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  max-width: 72%;
+  word-break: break-word;
+  line-height: 1.5;
+}
+.msg-wrapper.me   .msg { background: var(--text); color: var(--bg); border-bottom-right-radius: 2px; }
+.msg-wrapper.peer .msg { background: var(--bg); border: 1px solid var(--border); border-bottom-left-radius: 2px; }
+.msg-wrapper.system .msg {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  padding: 4px 0;
+}
+
+.msg-time {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+  margin-top: 2px;
+  padding: 0 3px;
+}
+
+.chat-bottom {
+  border-top: 1px solid var(--border);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.chat-input {
+  flex: 1;
+  font-family: var(--sans);
+  font-size: 13px;
+  background: var(--bg);
+  border: 1px solid var(--border2);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 8px 12px;
+  outline: none;
+  transition: border-color 0.15s;
+  resize: none;
+  line-height: 1.5;
+}
+.chat-input:focus { border-color: var(--text); }
+.chat-input::placeholder { color: var(--muted); }
+.chat-input:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.chat-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.chat-hint  { font-family: var(--mono); font-size: 9px; color: var(--muted); }
+.chat-char-count { font-family: var(--mono); font-size: 9px; color: var(--muted); }
+.chat-char-count.warn { color: var(--yellow); }
+.chat-char-count.over { color: var(--red); }
+
+/* ── EMPTY ── */
+.empty {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  padding: 20px 0;
+  text-align: center;
+}
+
+/* ── TOAST ── */
+.toast-container {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.toast {
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  padding: 9px 14px;
+  font-family: var(--mono);
+  font-size: 11px;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+  animation: toastIn 0.2s ease;
+  max-width: 280px;
+}
+@keyframes toastIn { from { opacity:0; transform:translateX(12px); } to { opacity:1; transform:none; } }
+.toast.success { border-color: var(--green); color: var(--green); }
+.toast.error   { border-color: var(--red);   color: var(--red); }
+.toast.info    { color: var(--text); }
+
+/* ── RESPONSIVE ── */
+@media (max-width: 660px) {
+  main { padding: 16px; }
+  .panels { grid-template-columns: 1fr; }
+  .session-row { gap: 12px; }
+  .sep { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div class="logo">peer<span class="logo-dot">.</span>drop</div>
+    <div class="badge-webrtc">WebRTC P2P</div>
+    <div class="status-pill">
+      <div class="dot" id="dot"></div>
+      <span id="status-text">Offline</span>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- SESSION -->
+    <div class="session-row">
+      <div>
+        <div class="section-label">Your room</div>
+        <div class="room-code" id="my-room-code" title="Click to copy">——</div>
+      </div>
+      <div class="sep"></div>
+      <div class="join-group">
+        <input type="text" id="join-input" maxlength="6" placeholder="Enter code" style="text-transform:uppercase"/>
+        <button class="btn-primary" id="join-btn">Join</button>
+        <button class="btn-ghost" id="disconnect-btn" style="display:none">Leave</button>
+      </div>
+    </div>
+
+    <div class="panels">
+      <!-- SEND FILES -->
+      <div class="panel">
+        <div class="section-label">Send files</div>
+        <div class="drop-zone disabled" id="drop-zone">
+          <input type="file" id="file-input" multiple/>
+          <span class="drop-icon">↑</span>
+          <div class="drop-text"><strong>Drop files here</strong><br/>or click to browse</div>
+        </div>
+        <div class="transfer-list" id="send-list">
+          <div class="empty" id="send-empty">No files sent yet</div>
+        </div>
+      </div>
+
+      <!-- RECEIVE + STATS -->
+      <div class="panel">
+        <div class="section-label">Received files</div>
+        <div class="transfer-list" id="recv-list">
+          <div class="empty" id="recv-empty">Waiting for files…</div>
+        </div>
+
+        <div style="margin-top:20px">
+          <div class="section-label">Stats</div>
+          <div class="stats-grid">
+            <div class="stat-cell">
+              <div class="stat-label">Sent</div>
+              <div class="stat-value" id="stat-sent">0</div>
+            </div>
+            <div class="stat-cell">
+              <div class="stat-label">Received</div>
+              <div class="stat-value" id="stat-recv">0</div>
+            </div>
+            <div class="stat-cell">
+              <div class="stat-label">↑ Data</div>
+              <div class="stat-value" id="stat-data-sent">0 B</div>
+            </div>
+            <div class="stat-cell">
+              <div class="stat-label">↓ Data</div>
+              <div class="stat-value" id="stat-data-recv">0 B</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CHAT -->
+    <div class="chat-panel">
+      <div class="chat-top">
+        <div class="section-label" style="margin-bottom:0">Chat</div>
+        <span class="chat-mode-badge" id="chat-mode-badge">Offline</span>
+      </div>
+      <div class="chat-messages" id="chat-messages">
+        <div class="msg-wrapper system">
+          <div class="msg">Connect to a peer to start chatting</div>
+        </div>
+      </div>
+      <div class="chat-bottom">
+        <div class="chat-input-row">
+          <textarea
+            class="chat-input"
+            id="chat-input"
+            placeholder="Message… (Enter to send)"
+            rows="2"
+            maxlength="2000"
+            disabled
+          ></textarea>
+          <button class="btn-primary" id="chat-send" disabled>Send</button>
+        </div>
+        <div class="chat-meta">
+          <span class="chat-hint" id="chat-hint">Connect to a peer first</span>
+          <span class="chat-char-count" id="chat-char-count">0 / 2000</span>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<div class="toast-container" id="toast-container"></div>
+
+<script>
+// ── CONFIG ──
+const CHUNK_SIZE       = 64 * 1024;
+const BUFFER_THRESHOLD = 1024 * 1024;
+const MAX_MSG_LENGTH   = 2000;
+
+const ICE_SERVERS = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' }
+  ]
+};
+
+// ── STATE ──
+let socket, pc, dataChannel;
+let myRoom    = '';
+let connected = false;
+let chatReady = false;
+let stats     = { sent: 0, recv: 0, bytesSent: 0, bytesRecv: 0 };
+let incoming  = {};
+let sendQueue = [];
+let isSending = false;
+
+// ── SOCKET.IO ──
+function initSocket() {
+  socket = io();
+
+  socket.on('connect', () => {
+    myRoom = generateCode();
+    document.getElementById('my-room-code').textContent = myRoom;
+    socket.emit('join-room', myRoom);
+    setStatus('waiting');
+    toast('Room code: ' + myRoom, 'info');
+  });
+
+  socket.on('waiting', () => {
+    setStatus('waiting');
+    addChatMsg('Waiting for a peer to join…', 'system');
+  });
+
+  socket.on('peer-joined', ({ initiator }) => {
+    setStatus('connecting');
+    addChatMsg('Peer joined — establishing connection…', 'system');
+    enableChatUI('relay');
+    setupWebRTC(initiator);
+  });
+
+  socket.on('signal', async (data) => {
+    if (!pc) return;
+    try {
+      if (data.type === 'offer') {
+        await pc.setRemoteDescription(new RTCSessionDescription(data));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socket.emit('signal', { roomCode: myRoom, data: pc.localDescription });
+      } else if (data.type === 'answer') {
+        await pc.setRemoteDescription(new RTCSessionDescription(data));
+      } else if (data.candidate) {
+        await pc.addIceCandidate(new RTCIceCandidate(data));
+      }
+    } catch (e) { console.error('Signal error:', e); }
+  });
+
+  socket.on('chat', ({ message }) => {
+    addChatMsg(message, 'peer');
+  });
+
+  socket.on('peer-disconnected', () => {
+    addChatMsg('Peer disconnected.', 'system');
+    setStatus('disconnected');
+    connected = false; chatReady = false;
+    sendQueue = []; isSending = false;
+    if (pc) { pc.close(); pc = null; }
+    disableChatUI();
+    document.getElementById('disconnect-btn').style.display = 'none';
+    document.getElementById('join-btn').style.display = '';
+    document.getElementById('drop-zone').classList.add('disabled');
+    toast('Peer disconnected', 'error');
+  });
+
+  socket.on('room-full',  ()    => toast('Room is full — try another code', 'error'));
+  socket.on('error-msg',  (msg) => toast(msg, 'error'));
+  socket.on('disconnect', ()    => { setStatus('disconnected'); });
+}
+
+// ── WEBRTC ──
+function setupWebRTC(initiator) {
+  pc = new RTCPeerConnection(ICE_SERVERS);
+
+  pc.onicecandidate = (e) => {
+    if (e.candidate) socket.emit('signal', { roomCode: myRoom, data: e.candidate });
+  };
+
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'connected') {
+      setStatus('connected');
+      connected = true;
+      enableChatUI('p2p');
+      document.getElementById('disconnect-btn').style.display = '';
+      document.getElementById('join-btn').style.display = 'none';
+      document.getElementById('drop-zone').classList.remove('disabled');
+      addChatMsg('Connected via WebRTC — messages go direct P2P', 'system');
+      toast('Connected!', 'success');
+    }
+    if (['disconnected','failed','closed'].includes(pc.connectionState)) {
+      setStatus('disconnected');
+      connected = false;
+      document.getElementById('drop-zone').classList.add('disabled');
+    }
+  };
+
+  if (initiator) {
+    dataChannel = pc.createDataChannel('files', { ordered: true });
+    setupDataChannel(dataChannel);
+    pc.createOffer().then(async (offer) => {
+      await pc.setLocalDescription(offer);
+      socket.emit('signal', { roomCode: myRoom, data: pc.localDescription });
+    }).catch(e => console.error('Offer error:', e));
+  } else {
+    pc.ondatachannel = (e) => { dataChannel = e.channel; setupDataChannel(dataChannel); };
+  }
+}
+
+function setupDataChannel(dc) {
+  dc.binaryType = 'arraybuffer';
+  dc.onopen  = () => console.log('DataChannel open');
+  dc.onclose = () => { connected = false; };
+  dc.onerror = () => toast('DataChannel error', 'error');
+
+  dc.onmessage = (e) => {
+    if (typeof e.data === 'string') {
+      let msg;
+      try { msg = JSON.parse(e.data); } catch { return; }
+      if (msg.type === 'file-meta') {
+        if (incoming[msg.name] && !incoming[msg.name].done) return;
+        incoming[msg.name] = { meta: msg, chunks: [], received: 0, done: false };
+        addRecvItem(msg);
+      } else if (msg.type === 'file-done') {
+        if (incoming[msg.name]) assembleFile(msg.name);
+      } else if (msg.type === 'chat') {
+        addChatMsg(msg.text, 'peer');
+      }
+    } else {
+      const key = Object.keys(incoming).find(k => !incoming[k].done);
+      if (!key) return;
+      const inc = incoming[key];
+      inc.chunks.push(e.data);
+      inc.received += e.data.byteLength;
+      stats.bytesRecv += e.data.byteLength;
+      updateRecvProgress(key, inc.received / inc.meta.size);
+      document.getElementById('stat-data-recv').textContent = formatBytes(stats.bytesRecv);
+    }
+  };
+}
+
+// ── SEND QUEUE ──
+function queueFile(file) {
+  if (!connected || !dataChannel || dataChannel.readyState !== 'open') {
+    toast('Not connected to a peer', 'error'); return;
+  }
+  sendQueue.push(file);
+  if (!isSending) processQueue();
+}
+
+async function processQueue() {
+  if (isSending || sendQueue.length === 0) return;
+  isSending = true;
+  while (sendQueue.length > 0) { await sendFile(sendQueue.shift()); }
+  isSending = false;
+}
+
+async function sendFile(file) {
+  const itemEl = addSendItem(file);
+  let offset = 0;
+  dataChannel.send(JSON.stringify({ type:'file-meta', name:file.name, size:file.size, mime:file.type||'application/octet-stream' }));
+  while (offset < file.size) {
+    await waitForBuffer();
+    const slice = file.slice(offset, offset + CHUNK_SIZE);
+    const chunk = await readSlice(slice);
+    dataChannel.send(chunk);
+    offset += chunk.byteLength;
+    stats.bytesSent += chunk.byteLength;
+    updateSendProgress(itemEl, Math.min(offset / file.size, 1));
+    document.getElementById('stat-data-sent').textContent = formatBytes(stats.bytesSent);
+    await yieldToEventLoop();
+  }
+  dataChannel.send(JSON.stringify({ type:'file-done', name:file.name }));
+  stats.sent++;
+  document.getElementById('stat-sent').textContent = stats.sent;
+  markSendDone(itemEl);
+  toast('Sent: ' + file.name, 'success');
+}
+
+function waitForBuffer() {
+  return new Promise(resolve => {
+    function check() {
+      if (!dataChannel || dataChannel.readyState !== 'open') { resolve(); return; }
+      dataChannel.bufferedAmount <= BUFFER_THRESHOLD ? resolve() : setTimeout(check, 50);
+    }
+    check();
+  });
+}
+function readSlice(slice) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload  = e => resolve(e.target.result);
+    fr.onerror = () => reject(new Error('FileReader error'));
+    fr.readAsArrayBuffer(slice);
+  });
+}
+function yieldToEventLoop() { return new Promise(r => setTimeout(r, 0)); }
+
+function assembleFile(name) {
+  const inc = incoming[name];
+  inc.done = true;
+  stats.recv++;
+  document.getElementById('stat-recv').textContent = stats.recv;
+  const blob = new Blob(inc.chunks, { type: inc.meta.mime || 'application/octet-stream' });
+  markRecvDone(name, URL.createObjectURL(blob), blob.size);
+  toast('Received: ' + name, 'success');
+}
+
+// ── UI: SEND LIST ──
+function addSendItem(file) {
+  document.getElementById('send-empty').style.display = 'none';
+  const el = document.createElement('div');
+  el.className = 'transfer-item';
+  el.innerHTML = `
+    <div class="transfer-meta">
+      <span class="transfer-name">${escHtml(file.name)}</span>
+      <span class="transfer-size">${formatBytes(file.size)}</span>
+    </div>
+    <div class="progress-track"><div class="progress-fill" style="width:0%"></div></div>
+    <span class="transfer-status active">Sending…</span>`;
+  document.getElementById('send-list').appendChild(el);
+  return el;
+}
+function updateSendProgress(el, pct) {
+  el.querySelector('.progress-fill').style.width = (pct * 100).toFixed(1) + '%';
+}
+function markSendDone(el) {
+  el.querySelector('.transfer-status').textContent = 'Sent';
+  el.querySelector('.transfer-status').className = 'transfer-status done';
+  el.querySelector('.progress-fill').style.width = '100%';
+}
+
+// ── UI: RECV LIST ──
+function addRecvItem(meta) {
+  document.getElementById('recv-empty').style.display = 'none';
+  const el = document.createElement('div');
+  el.id = 'recv-' + CSS.escape(meta.name);
+  el.className = 'transfer-item';
+  el.innerHTML = `
+    <div class="transfer-meta">
+      <span class="transfer-name">${escHtml(meta.name)}</span>
+      <span class="transfer-size">${formatBytes(meta.size)}</span>
+    </div>
+    <div class="progress-track"><div class="progress-fill" style="width:0%"></div></div>
+    <span class="transfer-status active">Receiving…</span>`;
+  document.getElementById('recv-list').appendChild(el);
+}
+function updateRecvProgress(name, pct) {
+  const el = document.getElementById('recv-' + CSS.escape(name));
+  if (!el) return;
+  el.querySelector('.progress-fill').style.width = (pct * 100).toFixed(1) + '%';
+}
+function markRecvDone(name, url, size) {
+  const el = document.getElementById('recv-' + CSS.escape(name));
+  if (!el) return;
+  el.querySelector('.transfer-status').textContent = 'Received';
+  el.querySelector('.transfer-status').className = 'transfer-status done';
+  el.querySelector('.progress-fill').style.width = '100%';
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  a.className = 'download-btn';
+  a.textContent = '↓ Download';
+  el.appendChild(a);
+}
+
+// ── CHAT UI ──
+function enableChatUI(mode) {
+  chatReady = true;
+  const input = document.getElementById('chat-input');
+  const send  = document.getElementById('chat-send');
+  const badge = document.getElementById('chat-mode-badge');
+  const hint  = document.getElementById('chat-hint');
+  input.disabled = false; send.disabled = false;
+  if (mode === 'p2p') {
+    badge.textContent = 'P2P'; badge.className = 'chat-mode-badge p2p';
+    hint.textContent = 'Direct P2P — messages never touch the server';
+  } else {
+    badge.textContent = 'Relay'; badge.className = 'chat-mode-badge relay';
+    hint.textContent = 'Relaying via server — upgrading to P2P…';
+  }
+}
+function disableChatUI() {
+  chatReady = false;
+  document.getElementById('chat-input').disabled = true;
+  document.getElementById('chat-send').disabled  = true;
+  document.getElementById('chat-mode-badge').textContent = 'Offline';
+  document.getElementById('chat-mode-badge').className   = 'chat-mode-badge';
+  document.getElementById('chat-hint').textContent       = 'Connect to a peer first';
+}
+
+function addChatMsg(text, from) {
+  const container = document.getElementById('chat-messages');
+  const wrapper   = document.createElement('div');
+  wrapper.className = `msg-wrapper ${from}`;
+  const bubble = document.createElement('div');
+  bubble.className = 'msg';
+  bubble.textContent = text;
+  wrapper.appendChild(bubble);
+  if (from !== 'system') {
+    const time = document.createElement('div');
+    time.className = 'msg-time';
+    time.textContent = nowTime();
+    wrapper.appendChild(time);
+  }
+  container.appendChild(wrapper);
+  container.scrollTop = container.scrollHeight;
+}
+
+document.getElementById('chat-send').addEventListener('click', sendChat);
+document.getElementById('chat-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+});
+document.getElementById('chat-input').addEventListener('input', () => {
+  const input   = document.getElementById('chat-input');
+  const counter = document.getElementById('chat-char-count');
+  const len = input.value.length;
+  counter.textContent = `${len} / ${MAX_MSG_LENGTH}`;
+  counter.className = 'chat-char-count' +
+    (len > MAX_MSG_LENGTH * 0.9 ? ' warn' : '') +
+    (len >= MAX_MSG_LENGTH ? ' over' : '');
+});
+
+function sendChat() {
+  const input = document.getElementById('chat-input');
+  const text  = input.value.trim();
+  if (!text || !chatReady) return;
+  if (text.length > MAX_MSG_LENGTH) { toast('Message too long', 'error'); return; }
+  if (dataChannel && dataChannel.readyState === 'open') {
+    dataChannel.send(JSON.stringify({ type: 'chat', text }));
+  } else {
+    socket.emit('chat', { roomCode: myRoom, message: text });
+  }
+  addChatMsg(text, 'me');
+  input.value = '';
+  document.getElementById('chat-char-count').textContent = `0 / ${MAX_MSG_LENGTH}`;
+  document.getElementById('chat-char-count').className = 'chat-char-count';
+}
+
+// ── FILE INPUT ──
+document.getElementById('file-input').addEventListener('change', (e) => {
+  [...e.target.files].forEach(queueFile);
+  e.target.value = '';
+});
+const dz = document.getElementById('drop-zone');
+dz.addEventListener('dragover',  (e) => { e.preventDefault(); dz.classList.add('dragover'); });
+dz.addEventListener('dragleave', ()  => dz.classList.remove('dragover'));
+dz.addEventListener('drop', (e) => {
+  e.preventDefault(); dz.classList.remove('dragover');
+  [...e.dataTransfer.files].forEach(queueFile);
+});
+
+// ── JOIN ROOM ──
+document.getElementById('join-btn').addEventListener('click', joinRoom);
+document.getElementById('join-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') joinRoom();
+});
+function joinRoom() {
+  const code = document.getElementById('join-input').value.trim().toUpperCase();
+  if (code.length !== 6) { toast('Enter a valid 6-character code', 'error'); return; }
+  myRoom = code;
+  document.getElementById('my-room-code').textContent = code;
+  socket.emit('join-room', code);
+}
+document.getElementById('disconnect-btn').addEventListener('click', () => {
+  if (pc) { pc.close(); pc = null; }
+  socket.disconnect();
+  location.reload();
+});
+document.getElementById('my-room-code').addEventListener('click', () => {
+  const code = document.getElementById('my-room-code').textContent;
+  if (code === '——') return;
+  navigator.clipboard.writeText(code).then(() => toast('Copied!', 'success'));
+});
+
+// ── STATUS ──
+function setStatus(state) {
+  const dot  = document.getElementById('dot');
+  const text = document.getElementById('status-text');
+  dot.className = 'dot';
+  if      (state === 'connected')   { dot.classList.add('connected'); text.textContent = 'Connected'; }
+  else if (state === 'waiting')     { dot.classList.add('waiting');   text.textContent = 'Waiting'; }
+  else if (state === 'connecting')  { dot.classList.add('waiting');   text.textContent = 'Connecting'; }
+  else                              { text.textContent = 'Offline'; }
+}
+
+// ── TOAST ──
+function toast(msg, type = 'info') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = msg;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(() => el.remove(), 3200);
+}
+
+// ── HELPERS ──
+function generateCode() { return Math.random().toString(36).substring(2,8).toUpperCase(); }
+function formatBytes(b) {
+  if (b < 1024)       return b + ' B';
+  if (b < 1048576)    return (b/1024).toFixed(1) + ' KB';
+  if (b < 1073741824) return (b/1048576).toFixed(1) + ' MB';
+  return (b/1073741824).toFixed(2) + ' GB';
+}
+function escHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function nowTime() {
+  return new Date().toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+}
+
+initSocket();
+</script>
+</body>
+</html>
